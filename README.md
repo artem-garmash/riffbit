@@ -11,7 +11,7 @@ A dependency-free static Progressive Web App. Microphone audio is processed in m
 
 Free GitHub Pages requires a public repository; published Pages websites are generally public. Audio and history are not uploaded.
 No build or action workflow is needed. All resource URLs are relative, including the service worker and its cache scope, to support project sites below /riffbit/.
-To deploy updates, increment the cache version in sw.js, commit and push. The new worker activates after old app windows close.
+To deploy updates, increment the cache version in sw.js, commit and push. The worker activates as soon as the offline files are downloaded. Online launches revalidate the app files. The audio worklet loads from the versioned cache to keep practice startup fast.
 
 ## Local development
 From this directory run `python3 -m http.server 8000 --bind 127.0.0.1`, then open http://localhost:8000/ in a desktop browser. Microphone access requires a secure context; an arbitrary HTTP LAN address will not work.

@@ -83,7 +83,19 @@ document.addEventListener('visibilitychange',()=>{
 $('start').onclick=start;$('stopPlay').onclick=()=>finish(false);window.addEventListener('pagehide',()=>{if(state)cleanup(state)});
 // Offline capability is only claimed once the worker has installed and activated.
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
- navigator.serviceWorker.register('./sw.js',{scope:'./'}).then(()=>navigator.serviceWorker.ready).then(()=>{$('offlineStatus').textContent='Offline ready';}).catch(()=>{$('offlineStatus').textContent='Online mode';});
+ const workers=navigator.serviceWorker
+ const previous=workers.controller
+ workers.addEventListener('controllerchange',()=>{
+  if(previous && workers.controller!==previous && !state && !$('home').hidden && !$('preferences').open){
+   location.reload()
+  }
+ })
+ workers.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(registration=>{
+  const check=()=>registration.update().catch(()=>{})
+  window.addEventListener('online',check)
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check()})
+  return workers.ready
+ }).then(()=>{$('offlineStatus').textContent='Offline ready';}).catch(()=>{$('offlineStatus').textContent='Online mode';});
 }else{$('offlineStatus').textContent='Offline cache unavailable';}
 
 const key='riffbit-library-v1'
