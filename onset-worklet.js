@@ -5,7 +5,7 @@ class OnsetDetector{
 }
 
 class RiffBitProcessor extends AudioWorkletProcessor {
- constructor(options) { super(); const p=options.processorOptions; this.detector=new OnsetDetector(sampleRate,p.sensitivity,p.minGap,m=>this.port.postMessage(m)); }
+ constructor(options) { super(); const p=options.processorOptions; this.detector=new OnsetDetector(sampleRate,p.sensitivity,p.minGap,m=>this.port.postMessage(m)); this.port.onmessage=e=>{this.detector.minGap=e.data}; }
  process(inputs) { const data=inputs[0]&&inputs[0][0]; if(data)this.detector.push(data,currentFrame/sampleRate);return true; }
 }
 registerProcessor('riffbit-detector',RiffBitProcessor);

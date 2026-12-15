@@ -14,12 +14,72 @@ function visualCue(t,beat,mode){let p=t<0?0:t/beat,i=Math.floor(p),f=p-i,positio
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 function dots(n,active){let root=$('dots');if(root.children.length!==n){root.replaceChildren();for(let i=0;i<n;i++){let el=document.createElement('span');el.className='dot';el.textContent=i+1;root.appendChild(el)}}[...root.children].forEach((el,i)=>{el.classList.toggle('first',i===0);el.classList.toggle('active',i===active)})}
 function click(ctx,output,when,accent,vol){const oscillator=ctx.createOscillator(),gain=ctx.createGain();oscillator.type='sine';oscillator.frequency.value=accent?1450:1050;gain.gain.setValueAtTime(.0001,when);gain.gain.exponentialRampToValueAtTime(Math.max(.0001,vol*.25),when+.002);gain.gain.exponentialRampToValueAtTime(.0001,when+.065);oscillator.connect(gain);gain.connect(output);oscillator.start(when);oscillator.stop(when+.07)}
-async function detectorNode(ctx,source,s,onEvent){let silent=ctx.createGain();silent.gain.value=0;silent.connect(ctx.destination);let minGap=Math.max(.036,Math.min(.11,s.step*.52));if(ctx.audioWorklet&&window.AudioWorkletNode){try{await ctx.audioWorklet.addModule('./onset-worklet.js');let node=new AudioWorkletNode(ctx,'riffbit-detector',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{sensitivity:s.sensitivity,minGap}});node.port.onmessage=e=>onEvent(e.data);source.connect(node);node.connect(silent);return node}catch(e){console.warn('AudioWorklet unavailable, using local fallback',e)}}let node=ctx.createScriptProcessor(1024,1,1),detector=new OnsetDetector(ctx.sampleRate,s.sensitivity,minGap,onEvent);node.onaudioprocess=e=>detector.push(e.inputBuffer.getChannelData(0),e.playbackTime-e.inputBuffer.length/ctx.sampleRate);source.connect(node);node.connect(silent);return node;}
-async function start(){if(state)return;let s=settings();s.beat=60/s.bpm;s.step=s.beat/s.sub;s.total=s.bars*s.beats;s.duration=s.total*s.beat;s.times=[];s.start=Infinity;s.end=Infinity;s.cancelled=false;state=s;lock(true);$('error').textContent='';$('results').classList.add('hidden');$('status').textContent='Requesting microphone…';$('detected').textContent='0 attacks';$('micHint').textContent='Allow microphone access when prompted.';$('progress').style.width='0%';$('playPanel').scrollIntoView({behavior:'smooth',block:'center'});try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Microphone access is unavailable. Open the HTTPS address in Safari or Chrome, rather than a downloaded file or preview.');let Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error('Web Audio is not supported in this browser.');s.ctx=new Audio({latencyHint:'interactive'});// Request both APIs directly from the Start gesture (important on mobile Safari).
-const resumed=s.ctx.resume();resumed.catch(()=>{});s.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});if(state!==s){s.stream.getTracks().forEach(t=>t.stop());return}let timeoutId;try{await Promise.race([resumed,new Promise((_,reject)=>{timeoutId=setTimeout(()=>reject(Error('Audio engine did not start. Tap Start again and allow microphone access.')),5000)})])}finally{clearTimeout(timeoutId)}if(state!==s)return;let src=s.ctx.createMediaStreamSource(s.stream);s.node=await detectorNode(s.ctx,src,s,m=>{if(state!==s)return;if(m.type==='level'){$('micLevel').style.width=`${Math.min(100,Math.sqrt(m.rms)*280)}%`;return}if(m.type==='onset'&&m.time>=s.start-Math.min(.12,s.step*.35)&&m.time<s.end-Math.min(.10,s.step*.25)){s.times.push(m.time);$('detected').textContent=`${s.times.length} attacks`;}});if(state!==s)return;await s.ctx.resume();if(state!==s)return;s.countStart=s.ctx.currentTime+.75;s.start=s.countStart+s.beats*s.beat;s.end=s.start+s.duration;s.output=s.ctx.createGain();s.output.connect(s.ctx.destination);for(let i=0;i<s.clicks;i++)click(s.ctx,s.output,s.countStart+i*s.beat,i%s.beats===0,s.volume);$('micHint').textContent=s.sound?'Listening for guitar attacks · use headphones':'Listening for guitar attacks · silent metronome';s.stream.getAudioTracks().forEach(track=>track.onended=()=>{if(state===s){$('error').textContent='Microphone disconnected.';finish(false)}});tick(s);}catch(e){if(state!==s)return;$('error').textContent=e.name==='NotAllowedError'?'Microphone permission was denied. Allow access in your browser and try again.':e.message;cleanup(s);$('micHint').textContent='Microphone is off.'}}
-function tick(s){if(state!==s)return;let t=s.ctx.currentTime;visualCue(t>=s.end?0:t-s.countStart,s.beat,s.visual);if(t<s.countStart){$('status').textContent='Get ready…';$('counter').textContent='–';$('sessionLabel').textContent='Count-in starts shortly';dots(s.beats,-1)}else if(t<s.start){let b=Math.floor((t-s.countStart)/s.beat);$('status').textContent='Count-in';$('counter').textContent=String(b+1);$('sessionLabel').textContent='Wait for the practice bar';dots(s.beats,b)}else if(t<s.end){let b=Math.floor((t-s.start)/s.beat);$('status').textContent='Playing · listening';$('counter').textContent=`${Math.floor(b/s.beats)+1} / ${s.bars}`;$('sessionLabel').textContent=`Bar · beat ${b%s.beats+1} of ${s.beats}`;dots(s.beats,b%s.beats);$('progress').style.width=`${clamp((t-s.start)/s.duration*100,0,100)}%`}else{$('progress').style.width='100%';$('status').textContent='Analyzing…';dots(s.beats,-1);if(t>=s.end+.22){finish(true);return}}s.raf=requestAnimationFrame(()=>tick(s))}
-function cleanup(s){if(state===s)state=null;cancelAnimationFrame(s.raf);if(s.output)try{s.output.disconnect()}catch{}if(s.node)try{s.node.disconnect()}catch{}if(s.stream)s.stream.getTracks().forEach(t=>t.stop());if(s.ctx&&s.ctx.state!=='closed')s.ctx.close().catch(()=>{});lock(false);visualCue(0,s.beat,s.visual);$('micLevel').style.width='0%';dots(s.beats,-1);$('micHint').textContent='Microphone off · ready for another session.'}
-function finish(complete){const s=state;if(!s)return;let elapsed=s.ctx&&Number.isFinite(s.start)?clamp(s.ctx.currentTime-s.start,0,s.duration):0;cleanup(s);if(elapsed<=0){$('status').textContent='Session canceled';$('counter').textContent=`1 / ${s.bars}`;$('sessionLabel').textContent='Start again when ready';$('progress').style.width='0%';return}$('status').textContent=complete?'Practice complete':'Practice stopped';$('sessionLabel').textContent='Timing report below';if(complete)$('counter').textContent=`${s.bars} / ${s.bars}`;renderReport(s,complete,elapsed)}
+async function detectorNode(ctx,source,s,onEvent){let silent=ctx.createGain();silent.gain.value=0;silent.connect(ctx.destination);const minGap=attackGap(s);if(ctx.audioWorklet&&window.AudioWorkletNode){try{await ctx.audioWorklet.addModule('./onset-worklet.js');let node=new AudioWorkletNode(ctx,'riffbit-detector',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],processorOptions:{sensitivity:s.sensitivity,minGap}});s.setGap=gap=>node.port.postMessage(gap);node.port.onmessage=e=>onEvent(e.data);source.connect(node);node.connect(silent);return node}catch(e){console.warn('AudioWorklet unavailable, using local fallback',e)}}let node=ctx.createScriptProcessor(1024,1,1),detector=new OnsetDetector(ctx.sampleRate,s.sensitivity,minGap,onEvent);s.setGap=gap=>detector.minGap=gap;node.onaudioprocess=e=>detector.push(e.inputBuffer.getChannelData(0),e.playbackTime-e.inputBuffer.length/ctx.sampleRate);source.connect(node);node.connect(silent);return node;}
+async function start(){if(state)return;const s={};prepareAttempt(s);state=s;lock(true);$('error').textContent='';$('results').classList.add('hidden');$('status').textContent='Requesting microphone…';$('detected').textContent='0 attacks';$('micHint').textContent='Allow microphone access when prompted.';$('progress').style.width='0%';$('playPanel').scrollIntoView({behavior:'smooth',block:'center'});try{if(!navigator.mediaDevices?.getUserMedia)throw Error('Microphone access is unavailable. Open the HTTPS address in Safari or Chrome, rather than a downloaded file or preview.');let Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error('Web Audio is not supported in this browser.');s.ctx=new Audio({latencyHint:'interactive'});// Request both APIs directly from the Start gesture (important on mobile Safari).
+const resumed=s.ctx.resume();resumed.catch(()=>{});s.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});if(state!==s){s.stream.getTracks().forEach(t=>t.stop());return}let timeoutId;try{await Promise.race([resumed,new Promise((_,reject)=>{timeoutId=setTimeout(()=>reject(Error('Audio engine did not start. Tap Start again and allow microphone access.')),5000)})])}finally{clearTimeout(timeoutId)}if(state!==s)return;let src=s.ctx.createMediaStreamSource(s.stream);s.node=await detectorNode(s.ctx,src,s,m=>{if(state!==s)return;if(m.type==='level'){$('micLevel').style.width=`${Math.min(100,Math.sqrt(m.rms)*280)}%`;return}if(m.type==='onset'&&m.time>=s.start-Math.min(.12,s.step*.35)&&m.time<s.end-Math.min(.10,s.step*.25)){s.times.push(m.time);$('detected').textContent=`${s.times.length} attacks`;}});if(state!==s)return;await s.ctx.resume();if(state!==s)return;s.output=s.ctx.createGain();s.output.connect(s.ctx.destination);s.stream.getAudioTracks().forEach(track=>track.onended=()=>{if(state===s){$('error').textContent='Microphone disconnected.';finish(false)}});beginAttempt(s,.75);}catch(e){if(state!==s)return;$('error').textContent=e.name==='NotAllowedError'?'Microphone permission was denied. Allow access in your browser and try again.':e.message;cleanup(s);$('micHint').textContent='Microphone is off.'}}
+function tick(s){if(state!==s)return;let t=s.ctx.currentTime;visualCue(t>=s.end?0:t-s.countStart,s.beat,s.visual);if(t<s.countStart){$('status').textContent='Get ready…';$('counter').textContent='–';$('sessionLabel').textContent='Count-in starts shortly';dots(s.beats,-1)}else if(t<s.start){let b=Math.floor((t-s.countStart)/s.beat);$('status').textContent='Count-in';$('counter').textContent=String(b+1);$('sessionLabel').textContent='Start after the count-in';dots(s.beats,b)}else if(t<s.end){let b=Math.floor((t-s.start)/s.beat);$('status').textContent='Playing · listening';$('counter').textContent=`${Math.floor(b/s.beats)+1} / ${s.bars}`;$('sessionLabel').textContent=`Bar · beat ${b%s.beats+1} of ${s.beats}`;dots(s.beats,b%s.beats);$('progress').style.width=`${clamp((t-s.start)/s.duration*100,0,100)}%`}else{$('progress').style.width='100%';$('status').textContent='Analyzing…';dots(s.beats,-1);if(t>=s.end+.22){finish(true);return}}s.raf=requestAnimationFrame(()=>tick(s))}
+function cleanup(s){clearTimeout(s.timer);$("rest").hidden=true;if(state===s)state=null;cancelAnimationFrame(s.raf);if(s.output)try{s.output.disconnect()}catch{}if(s.node)try{s.node.disconnect()}catch{}if(s.stream)s.stream.getTracks().forEach(t=>t.stop());if(s.ctx&&s.ctx.state!=='closed')s.ctx.close().catch(()=>{});lock(false);visualCue(0,s.beat,s.visual);$('micLevel').style.width='0%';dots(s.beats,-1);$('micHint').textContent='Microphone off · ready for another session.'}
+function attackGap(s){
+ return clamp(s.step*.52,.036,.11)
+}
+function prepareAttempt(s){
+ Object.assign(s,settings())
+ s.beat=60/s.bpm
+ s.step=s.beat/s.sub
+ s.total=s.bars*s.beats
+ s.duration=s.total*s.beat
+ s.times=[]
+ s.start=s.end=Infinity
+}
+function beginAttempt(s,delay){
+ $('activeBpm').textContent=s.bpm
+ s.setGap?.(attackGap(s))
+ s.countStart=s.ctx.currentTime+delay
+ s.start=s.countStart+s.beats*s.beat
+ s.end=s.start+s.duration
+ for(let i=0;i<s.clicks;i++){
+  click(s.ctx,s.output,s.countStart+i*s.beat,i%s.beats===0,s.volume)
+ }
+ $('detected').textContent='0 attacks'
+ $('progress').style.width='0%'
+ $('micHint').textContent=s.sound?'Listening for guitar attacks · use headphones':'Listening for guitar attacks · silent metronome'
+ tick(s)
+}
+function finish(complete){
+ const s=state
+ if(!s)return
+ cancelAnimationFrame(s.raf)
+ const elapsed=Number.isFinite(s.start)?clamp(s.ctx.currentTime-s.start,0,s.duration):0
+ if(!complete){
+  cleanup(s)
+  if(elapsed>0)renderReport(s,false,elapsed)
+  return
+ }
+ renderReport(s,true,elapsed)
+ // Keep the audio graph alive, but exclude all input until the next playing window.
+ prepareAttempt(s)
+ $('playPanel').hidden=true
+ $('rest').hidden=false
+ const deadline=performance.now()+4000
+ function countdown(){
+  if(state!==s)return
+  const remaining=Math.ceil((deadline-performance.now())/1000)
+  if(remaining>0){
+   $('countdown').textContent='Next · '+s.bpm+' BPM · count-in in '+remaining+'s'
+   s.timer=setTimeout(countdown,Math.max(1,deadline-performance.now()-(remaining-1)*1000))
+   return
+  }
+  $('rest').hidden=true
+  $('results').classList.add('hidden')
+  $('playPanel').hidden=false
+  beginAttempt(s,.1)
+ }
+ countdown()
+}
+$('endLoop').onclick=()=>finish(false)
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden&&state)finish(false)
+})
 $('start').onclick=start;$('stopPlay').onclick=()=>finish(false);window.addEventListener('pagehide',()=>{if(state)cleanup(state)});
 // Offline capability is only claimed once the worker has installed and activated.
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
@@ -27,7 +87,7 @@ if('serviceWorker' in navigator&&location.protocol!=='file:'){
 }else{$('offlineStatus').textContent='Offline cache unavailable';}
 
 const key='riffbit-library-v1'
-const defaults={lick:'My practice',bpm:100,bars:4,beats:4,sub:1,auto:true,increase:5,ceiling:240}
+const defaults={lick:'My practice',bpm:100,bars:4,beats:4,sub:1,auto:true,threshold:90,increase:5,ceiling:240}
 const uid=()=>Date.now()+'-'+Math.random().toString(36).slice(2)
 let exercises=[],runs=[],current=null
 const globalFields=['clickMode','visualMode','volume','sensitivity']
@@ -46,6 +106,7 @@ function validExercise(x){
  return x && typeof x.id==='string' && x.id && typeof x.lick==='string' && x.lick.trim() && x.lick.length<=80 &&
  Number.isInteger(x.bpm)&&x.bpm>=30&&x.bpm<=240&&Number.isInteger(x.bars)&&x.bars>=1&&x.bars<=64&&
  [3,4].includes(x.beats)&&[1,2,3,4,6].includes(x.sub)&&typeof x.auto==='boolean'&&
+ (x.threshold===undefined||(Number.isInteger(x.threshold)&&x.threshold>=1&&x.threshold<=100))&&
  [1,2,5,10].includes(x.increase)&&Number.isInteger(x.ceiling)&&x.ceiling>=30&&x.ceiling<=240
 }
 function merge(data){
@@ -55,7 +116,7 @@ function merge(data){
   if(!Array.isArray(data.exercises)||!data.exercises.every(validExercise))throw Error('Invalid exercises.')
   const ids=new Set(data.exercises.map(x=>x.id))
   if(ids.size!==data.exercises.length||!data.history.every(r=>ids.has(r.exerciseId)))throw Error('Invalid exercise links.')
-  for(const x of data.exercises)if(!exercises.some(e=>e.id===x.id))exercises.push(x)
+  for(const x of data.exercises)if(!exercises.some(e=>e.id===x.id))exercises.push({threshold:90,...x})
   for(const id of globalFields){
    const value=data.preferences?.[id]
    if(typeof value==='string' && ($(id).type==='range'||Array.from($(id).options).some(o=>o.value===value)))$(id).value=value
@@ -171,7 +232,7 @@ function openExercise(x){
  renderHistory()
  show('detail')
 }
-const fields={lick:'lick',bpm:'bpm',bars:'bars',meter:'beats',subdivision:'sub',step:'increase',ceiling:'ceiling'}
+const fields={threshold:'threshold',lick:'lick',bpm:'bpm',bars:'bars',meter:'beats',subdivision:'sub',step:'increase',ceiling:'ceiling'}
 function edit(){
  const x=current||{...defaults,lick:''}
  $('editorTitle').textContent=current?'Edit exercise':'New exercise'
@@ -201,12 +262,15 @@ function lock(active){
  for(const id of ['overview','navigation','historyPanel'])$(id).hidden=active
  $('playPanel').hidden=!active
  $('stopPlay').classList.toggle('hidden',!active)
- if(active)$('sessionLabel').textContent=current.lick+' · '+current.bpm+' BPM'
+ if(active){
+  $('activeBpm').textContent=current.bpm
+  $('sessionLabel').textContent=current.lick
+ }
 }
 function renderReport(s,complete,elapsed){
  const m=metrics(s.times,s.step,Math.max(20,s.step*1000*.08),s.sub)
  const expected=complete?s.total*s.sub:Math.min(s.total*s.sub,Math.ceil(elapsed/s.step))
- const clean=complete&&m.accuracy>=95&&s.times.length===expected
+ const clean=complete&&m.accuracy!==null&&m.accuracy>=s.threshold&&s.times.length===expected
  const nextBpm=clean&&s.auto?Math.max(s.bpm,Math.min(s.ceiling,s.bpm+s.increase)):s.bpm
  const r={id:uid(),exerciseId:s.id,date:new Date().toISOString(),lick:s.lick,bpm:s.bpm,sub:s.sub,beats:s.beats,bars:s.bars,complete,clean,accuracy:m.accuracy,errorMs:m.mae,detected:s.times.length,expected,nextBpm}
  runs.unshift(r)
