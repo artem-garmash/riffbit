@@ -30,6 +30,22 @@ td:first-child,th:first-child{text-align:left}
 #home>h2,#historyTitle{margin-top:26px}
 input,select{max-width:100%}
 
+
+#trend{margin:14px 0;padding:14px 10px}
+#trend .legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px}
+#trend .legend span::before,.point::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--tone);margin-right:5px}
+.high{--tone:var(--accent)}.mid{--tone:#77c9fa}.low{--tone:var(--warn)}.unknown{--tone:#959d99}
+.plot{display:flex;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+#axis{width:36px;flex:none;position:relative;height:160px;margin-top:18px}
+#axis span{position:absolute;right:7px;transform:translateY(-50%)}
+#plotScroll{overflow-x:auto;flex:1}
+#days{display:flex;width:max-content;min-width:100%;padding:18px 0 34px}
+.practiceDay{position:relative;flex:auto;min-width:88px;height:161px;border-left:1px solid var(--line);background:repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 40px)}
+.practiceDay small{position:absolute;text-align:center;width:100%;top:168px;font-size:12px}
+.point{position:absolute;transform:translate(-50%,-50%);width:32px;height:32px;display:grid;place-items:center;padding:0;background:transparent}
+.point::before{margin:0;width:12px;height:12px;box-shadow:0 0 0 2px var(--card)}
+.point[aria-pressed=true]::before,.point:focus-visible::before{outline:2px solid white;outline-offset:3px}
+#reading{font-size:14px;margin-top:10px;font-variant-numeric:tabular-nums}
 </style></head><body><main><header><div><h1>RiffBit<span style="color:var(--accent)">.</span></h1><p class="hint">Guitar timing trainer</p></div><div class="tag" id="offlineStatus" role="status">Preparing offline access…</div></header>
 <p id="storageStatus" role="status"></p>
 <div id="home">
@@ -59,6 +75,12 @@ input,select{max-width:100%}
 <button class="secondary" id="endLoop" style="margin-top:12px">Stop practice</button></div>
 <section id="results" class="card results hidden"><div class="row"><h2 style="margin:0">Timing report</h2><span class="tag" id="reportTag"></span></div><div class="metrics"><div class="metric"><b id="accuracy">—</b><span>Accuracy</span></div><div class="metric"><b id="avgError">—</b><span>Average timing error</span></div><div class="metric"><b id="playedBpm">—</b><span>Estimated playing BPM</span></div><div class="metric"><b id="noteCount">—</b><span>Detected / expected attacks</span></div></div>
 <p id="advice" class="hint"></p><p id="nextTempo" class="good"></p></section>
-<section id="historyPanel"><h2 id="historyTitle">Practice history</h2><p class="hint" id="best"></p><div id="historyRows"></div></section>
+<section id="historyPanel"><h2 id="historyTitle">Practice history</h2><p class="hint" id="best"></p><div class="card" id="trend" hidden>
+<div class="row"><strong>BPM by practice day</strong><small>Accuracy</small></div>
+<div class="plot"><div id="axis" aria-hidden="true"></div><div id="plotScroll"><div id="days"></div></div></div>
+<div class="legend"><span class="high">90–100%</span><span class="mid">75–89%</span><span class="low">Below 75%</span><span class="unknown">Unscored</span></div>
+<p id="reading" aria-live="polite"></p>
+<small>Tap a dot for details. Swipe for earlier days.</small>
+</div><div id="historyRows"></div></section>
 </div><footer>Audio stays on your device. Accuracy measures how consistently you space your notes.</footer></main>
 <script src="./practice.js"></script></body></html>

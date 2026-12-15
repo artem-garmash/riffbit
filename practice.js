@@ -183,8 +183,65 @@ function renderTiles(){
   $('tiles').append(tile)
  }
 }
+// Space attempts within each practice day so repeated tempos remain selectable.
+function renderTrend(rows){
+ $('trend').hidden=!rows.length
+ const days=$('days')
+ days.replaceChildren()
+ if(!rows.length)return
+ const groups=new Map()
+ let min=Infinity,max=0
+ for(const r of rows.slice().reverse()){
+  const day=new Date(r.date).toDateString()
+  if(!groups.has(day))groups.set(day,[])
+  groups.get(day).push(r)
+  min=Math.min(min,r.bpm)
+  max=Math.max(max,r.bpm)
+ }
+ const step=[2,5,10,15,20,25,30,40,50,60].find(n=>Math.ceil(max/n)-Math.floor(min/n)<=4)
+ const bottom=Math.max(0,Math.round((min+max)/(2*step)-2)*step)
+ const axis=$('axis')
+ axis.replaceChildren()
+ for(let i=0;i<=4;i++){
+  const tick=node('span',bottom+i*step)
+  tick.style.top=(4-i)*40+'px'
+  axis.append(tick)
+ }
+ let selected
+ function select(dot){
+  selected?.setAttribute('aria-pressed','false')
+  selected=dot
+  dot.setAttribute('aria-pressed','true')
+  $('reading').textContent=dot.getAttribute('aria-label')
+ }
+ const years=new Date(rows[0].date).getFullYear()!==new Date(rows.at(-1).date).getFullYear()
+ for(const group of groups.values()){
+  const column=node('div','','practiceDay')
+  column.style.width=group.length*34+'px'
+  const label=new Date(group[0].date).toLocaleDateString(undefined,{month:'short',day:'numeric',year:years?'2-digit':undefined})
+  column.append(node('small',label))
+  group.forEach((r,i)=>{
+   const score=r.accuracy===null?null:Math.round(r.accuracy)
+   const tone=score===null?'unknown':score>=90?'high':score>=75?'mid':'low'
+   const dot=node('button','','point '+tone)
+   const time=new Date(r.date).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'})
+   dot.setAttribute('aria-label',[label,time,r.bpm+' BPM',score===null?'Unscored':score+'% accuracy'].join(' · ')+(r.complete?'':' · partial'))
+   dot.setAttribute('aria-pressed','false')
+   dot.style.left=(i+.5)*100/group.length+'%'
+   dot.style.top=160-(r.bpm-bottom)*40/step+'px'
+   dot.onclick=()=>select(dot)
+   column.append(dot)
+   if(r===rows[0])select(dot)
+  })
+  days.append(column)
+ }
+ requestAnimationFrame(()=>{
+  $('plotScroll').scrollLeft=days.scrollWidth
+ })
+}
 function renderHistory(){
  const rows=attempts(current)
+ renderTrend(rows)
  const best=rows.reduce((b,r)=>r.clean?Math.max(b,r.bpm):b,0)
  $('best').textContent=rows.length?rows.length+(rows.length===1?' attempt':' attempts')+(best?' · Best clean tempo '+best+' BPM':''):'Your attempts will appear here after you play.'
  const root=$('historyRows')
@@ -259,6 +316,7 @@ function settings(){
  visual:$('visualMode').value,sound:mode==='sound',clicks:mode==='silent'?0:current.beats*(mode==='sound'?1+current.bars:1)}
 }
 function lock(active){
+ if(!active)requestAnimationFrame(()=>{$('plotScroll').scrollLeft=$('days').scrollWidth})
  for(const id of ['overview','navigation','historyPanel'])$(id).hidden=active
  $('playPanel').hidden=!active
  $('stopPlay').classList.toggle('hidden',!active)
