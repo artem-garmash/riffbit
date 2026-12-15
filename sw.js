@@ -1,7 +1,7 @@
 // Cache scope includes the repository URL so project sites on the same origin do not interfere.
 const PREFIX = 'riffbit-practice:' + self.registration.scope + ':';
-const CACHE = PREFIX + 'v1';
-const ASSETS = ['./', './index.html', './manifest.webmanifest', './onset-worklet.js', './icon-192.png', './icon-512.png'];
+const CACHE = PREFIX + 'v2';
+const ASSETS = ['./', './index.html', './practice.js', './manifest.webmanifest', './onset-worklet.js', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));
 });
